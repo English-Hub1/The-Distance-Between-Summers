@@ -1,0 +1,6 @@
+{
+  "name": "The Distance Between Summers",
+  "description": "Expanded 53,467-word literary edition and manuscript reader for The Distance Between Summers by Walusimbi Leon.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

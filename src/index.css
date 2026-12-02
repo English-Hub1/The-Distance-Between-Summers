@@ -1,0 +1,26 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-serif: "Lora", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  .prose-dropcap::first-letter {
+    font-family: var(--font-display);
+    font-size: 3.6rem;
+    font-weight: 600;
+    line-height: 0.85;
+    float: left;
+    margin-right: 0.65rem;
+    margin-top: 0.25rem;
+    color: inherit;
+  }
+}
