@@ -492,9 +492,8 @@
 [PAUSE 0.35]
 [NARRATOR] Once past St. Pölten, the flat farmland gave way cleanly to rolling dark forests, timbered barns stacked high with split firewood, and sudden limestone cliffs rising steep behind silver rivers. At Attnang-Puchheim they transferred onto the slow single-track Salzkammergut regional train, which wound lazily southward between emerald pastures and echoing rock tunnels while cool mountain air blew sweet with pine needles and wet clover through the tilted upper window vents.
 [PAUSE 0.35]
-[NARRATOR] Sophie pressed her forehead directly against the cool pane, fogging the glass with every breath as she calmly pointed out and baptized every single brown-and-white dairy cow grazing on the hillsides
+[NARRATOR] Sophie pressed her forehead directly against the cool pane, fogging the glass with every breath as she calmly pointed out and baptized every single brown-and-white dairy cow grazing on the hillsides:
 [SOPHIE] Look—there’s Gertrude, clearly contemplating regional tax policy. And next to her, Siegfried, deeply betrayed by grass.
-[NARRATOR] .
 [PAUSE 0.35]
 [NARRATOR] Klara sat across from her, resting her chin in her hand.
 [KLARA] Sophie, that one has horns and a goatee. It is a mountain goat.

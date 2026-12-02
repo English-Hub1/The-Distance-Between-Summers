@@ -79,7 +79,7 @@ def parse_script_file(path: Path) -> Tuple[List[ScriptEvent], Dict[str, int]]:
         if tag_match:
             speaker = tag_match.group(1)
             text = tag_match.group(2).strip()
-            if text:
+            if text and any(ch.isalnum() for ch in text):
                 speaker_counts[speaker] = speaker_counts.get(speaker, 0) + 1
                 events.append(
                     ScriptEvent(
@@ -92,15 +92,16 @@ def parse_script_file(path: Path) -> Tuple[List[ScriptEvent], Dict[str, int]]:
             continue
 
         # Fallback: treat untagged non-empty text as NARRATOR
-        speaker_counts["NARRATOR"] = speaker_counts.get("NARRATOR", 0) + 1
-        events.append(
-            ScriptEvent(
-                kind="speech",
-                speaker="NARRATOR",
-                text=line,
-                line_no=line_no,
+        if any(ch.isalnum() for ch in line):
+            speaker_counts["NARRATOR"] = speaker_counts.get("NARRATOR", 0) + 1
+            events.append(
+                ScriptEvent(
+                    kind="speech",
+                    speaker="NARRATOR",
+                    text=line,
+                    line_no=line_no,
+                )
             )
-        )
 
     return events, speaker_counts
 
@@ -169,21 +170,30 @@ class KokoroEngine:
         self._KPipeline = KPipeline
         self._device = device
         self._pipelines: Dict[str, object] = {}
+        self._shared_model: Optional[object] = None
 
     def get_pipeline(self, lang_code: str):
         if lang_code not in self._pipelines:
             kwargs = {"lang_code": lang_code, "repo_id": "hexgrad/Kokoro-82M"}
             if self._device:
                 kwargs["device"] = self._device
+            if self._shared_model is not None:
+                kwargs["model"] = self._shared_model
             print(f"[Kokoro] Loading KPipeline(lang_code='{lang_code}')...")
-            self._pipelines[lang_code] = self._KPipeline(**kwargs)
+            pipeline = self._KPipeline(**kwargs)
+            if self._shared_model is None and hasattr(pipeline, "model"):
+                self._shared_model = pipeline.model
+            self._pipelines[lang_code] = pipeline
         return self._pipelines[lang_code]
 
     def synthesize_line(self, profile: VoiceProfile, text: str) -> "np.ndarray":
         import numpy as np
 
-        pipeline = self.get_pipeline(profile.lang_code)
         normalized = normalize_text_for_kokoro(text)
+        if not normalized or not any(ch.isalnum() for ch in normalized):
+            return np.zeros(0, dtype=np.float32)
+
+        pipeline = self.get_pipeline(profile.lang_code)
         chunks = split_into_tts_chunks(normalized)
 
         audio_pieces: List[np.ndarray] = []
@@ -398,6 +408,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     parts_to_run = [1, 2, 3, 4] if args.part == "all" else [int(args.part)]
+    if args.input is not None and len(parts_to_run) == 1:
+        m = re.search(r"part[\s_-]*(\d+)", args.input.stem, re.IGNORECASE)
+        if m:
+            parts_to_run = [int(m.group(1))]
     for part_num in parts_to_run:
         synthesize_part(
             part_num=part_num,
