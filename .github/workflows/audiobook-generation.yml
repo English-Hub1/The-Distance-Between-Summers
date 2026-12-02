@@ -1,4 +1,4 @@
-name: Placeholder
+name: Audiobook Generation
 on:
   workflow_dispatch:
 
