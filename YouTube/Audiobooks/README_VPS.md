@@ -6,6 +6,7 @@
   - `The Distance Between Summers Audiobook-part 2.txt` (Chapters 7–12)
   - `The Distance Between Summers Audiobook-part 3.txt` (Chapters 13–20)
   - `The Distance Between Summers Audiobook-part 4.txt` (Chapters 21–27 + Epilogue)
+- `Photoes/` — 16:9 static cover images for each part (`The Distance Between Summers Audiobook-part 1.jpg` .. `part 4.jpg`)
 - `voices.py` — Gender-matched character-to-Kokoro voice registry
 - `generate_audiobook.py` — Multi-voice streaming Kokoro TTS engine (American `a` + British `b` pipelines)
 - `generate_part_1.py` .. `generate_part_4.py` — Individual runners for each part
@@ -44,3 +45,14 @@ Or render all 4 sequentially:
 python3 generate_all.py
 ```
 Rendered `.wav` and 192 kbps `.mp3` files are saved to `YouTube/Audiobooks/output/`.
+
+## 5. Combine Static Cover Photo + Audio into a YouTube Video (MP4)
+```bash
+for i in 1 2 3 4; do
+  ffmpeg -loop 1 -framerate 1 \
+    -i "Photoes/The Distance Between Summers Audiobook-part ${i}.jpg" \
+    -i "output/The Distance Between Summers Audiobook-part ${i}.mp3" \
+    -c:v libx264 -tune stillimage -vf "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,format=yuv420p" \
+    -c:a copy -shortest "output/The Distance Between Summers Audiobook-part ${i}.mp4"
+done
+```
