@@ -28,7 +28,7 @@ PAUSE_TAG_RE = re.compile(r"^\[PAUSE\s+([0-9]+(?:\.[0-9]+)?)\]$")
 COLOR_ACTIVE_WORD = "&H0054D1FF&"    # Warm gold (#FFD154)
 COLOR_SPOKEN_WORD = "&H00E8EEF5&"    # Crisp soft white (#F5EEE8)
 COLOR_UPCOMING_WORD = "&H00FFFFFF&"  # Pure white (#FFFFFF)
-BOX_BG_COLOR = "&HC80A0F1A&"         # Deep translucent navy (#0A0F1A @ ~78% opacity)
+BOX_BG_COLOR = "&H680A0F1A&"         # Deep translucent navy (#0A0F1A @ ~60% opacity)
 
 
 @dataclass
@@ -358,8 +358,8 @@ def align_script_to_whisper(
 
 def group_phrases(
     words: Sequence[TimedWord],
-    max_words: int = 10,
-    max_chars: int = 62,
+    max_words: int = 6,
+    max_chars: int = 40,
     pause_break_sec: float = 0.55,
 ) -> List[List[TimedWord]]:
     """Group timed words into natural, easy-to-read phrases of 1-2 short lines."""
@@ -411,7 +411,7 @@ def group_phrases(
     return phrases
 
 
-def _choose_line_break(phrase: Sequence[TimedWord], line_wrap_chars: int = 34) -> Optional[int]:
+def _choose_line_break(phrase: Sequence[TimedWord], line_wrap_chars: int = 19) -> Optional[int]:
     """Pick an index where a long phrase splits cleanly across two balanced lines."""
     joined = " ".join(w.text for w in phrase)
     if len(joined) <= line_wrap_chars or len(phrase) < 4:
@@ -468,12 +468,16 @@ def write_ass_subtitles(
     output_path: Path,
     pause_clear_sec: float = 0.55,
     font_name: str = "DejaVu Sans",
-    font_size: int = 48,
+    font_size: int = 104,
+    alignment: int = 5,
+    margin_v: int = 0,
+    line_wrap_chars: int = 19,
 ) -> int:
     """
-    Write an ASS v4+ file where each phrase appears on screen and highlights
+    Write an ASS v4+ file where each phrase appears centered on screen and highlights
     the currently spoken word in warm gold as the audiobook plays.
     """
+    outline_px = max(18, int(round(font_size * 0.28)))
     header = "\n".join([
         "[Script Info]",
         "ScriptType: v4.00+",
@@ -492,7 +496,7 @@ def write_ass_subtitles(
         (
             f"Style: ReadAlong,{font_name},{font_size},{COLOR_UPCOMING_WORD},"
             f"{COLOR_ACTIVE_WORD},{BOX_BG_COLOR},{BOX_BG_COLOR},"
-            "-1,0,0,0,100,100,0,0,3,18,0,2,110,110,64,1"
+            f"-1,0,0,0,100,100,0,0,3,{outline_px},0,{alignment},90,90,{margin_v},1"
         ),
         "",
         "[Events]",
@@ -530,7 +534,7 @@ def write_ass_subtitles(
         if not phrase:
             continue
 
-        split_idx = _choose_line_break(phrase)
+        split_idx = _choose_line_break(phrase, line_wrap_chars=line_wrap_chars)
         p_start, p_end = phrase_bounds[p_idx]
 
         for w_idx, word in enumerate(phrase):
@@ -617,8 +621,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", required=True, help="Output .ass subtitle path.")
     parser.add_argument("--srt-output", default="", help="Optional output .srt subtitle path.")
     parser.add_argument("--model", default="base.en", help="faster-whisper model name (default: base.en).")
-    parser.add_argument("--max-words", type=int, default=10, help="Max words per caption phrase.")
-    parser.add_argument("--max-chars", type=int, default=62, help="Max characters per caption phrase.")
+    parser.add_argument("--max-words", type=int, default=6, help="Max words per caption phrase.")
+    parser.add_argument("--max-chars", type=int, default=40, help="Max characters per caption phrase.")
     parser.add_argument(
         "--pause-clear",
         type=float,
@@ -626,7 +630,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Hide caption overlay during silences longer than this many seconds.",
     )
     parser.add_argument("--font", default="DejaVu Sans", help="ASS font name.")
-    parser.add_argument("--font-size", type=int, default=48, help="ASS font size at 1080p.")
+    parser.add_argument("--font-size", type=int, default=104, help="ASS font size at 1080p.")
+    parser.add_argument("--alignment", type=int, default=5, help="ASS alignment (5 = middle-center, 2 = bottom-center).")
+    parser.add_argument("--margin-v", type=int, default=0, help="ASS vertical margin.")
+    parser.add_argument("--line-wrap-chars", type=int, default=19, help="Target chars before wrapping onto two lines.")
     return parser
 
 
@@ -682,6 +689,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         pause_clear_sec=args.pause_clear,
         font_name=args.font,
         font_size=args.font_size,
+        alignment=args.alignment,
+        margin_v=args.margin_v,
+        line_wrap_chars=args.line_wrap_chars,
     )
     print(f"Wrote {ass_count} live word events across {len(phrases)} phrases -> {args.output}")
 

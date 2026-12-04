@@ -8,6 +8,8 @@ permissions:
 
 env:
   WHISPER_MODEL: "base.en"
+  FONT_SIZE: "104"
+  ALIGNMENT: "5"
   FPS: "8"
   PRESET: "superfast"
   CRF: "23"
@@ -124,7 +126,9 @@ jobs:
             --script "${{ env.SCRIPT_TXT }}" \
             --output "dist/captions.ass" \
             --srt-output "dist/captions.srt" \
-            --model "${{ env.WHISPER_MODEL }}"
+            --model "${{ env.WHISPER_MODEL }}" \
+            --font-size "${{ env.FONT_SIZE }}" \
+            --alignment "${{ env.ALIGNMENT }}"
 
       - name: Render Part 2 Video with Synchronized Text Overlay
         id: render
@@ -314,7 +318,9 @@ jobs:
             --script "${{ env.SCRIPT_TXT }}" \
             --output "dist/captions.ass" \
             --srt-output "dist/captions.srt" \
-            --model "${{ env.WHISPER_MODEL }}"
+            --model "${{ env.WHISPER_MODEL }}" \
+            --font-size "${{ env.FONT_SIZE }}" \
+            --alignment "${{ env.ALIGNMENT }}"
 
       - name: Render Part 3 Video with Synchronized Text Overlay
         id: render
@@ -504,7 +510,9 @@ jobs:
             --script "${{ env.SCRIPT_TXT }}" \
             --output "dist/captions.ass" \
             --srt-output "dist/captions.srt" \
-            --model "${{ env.WHISPER_MODEL }}"
+            --model "${{ env.WHISPER_MODEL }}" \
+            --font-size "${{ env.FONT_SIZE }}" \
+            --alignment "${{ env.ALIGNMENT }}"
 
       - name: Render Part 4 Video with Synchronized Text Overlay
         id: render
