@@ -7,19 +7,16 @@ permissions:
   contents: write    # Grants write permission to publish Releases
 
 env:
-  # To generate another part, update this path (e.g. ...-part 2.txt, ...-part 3.txt, ...-part 4.txt)
-  PART_TXT: "YouTube/Audiobooks/parts/The Distance Between Summers Audiobook-part 1.txt"
   SPEED: "1.0"       # Optional ffmpeg tempo multiplier (character speeds come from YouTube/Audiobooks/voices.py)
   BITRATE: "192k"    # Output MP3 bitrate
 
 jobs:
-  generate-part:
+  generate-part-2:
+    name: Generate & Release Part 2
     runs-on: ubuntu-latest
-    outputs:
-      dur: ${{ steps.encode.outputs.duration_min }}
-      file: ${{ steps.encode.outputs.file_name }}
-      part_label: ${{ steps.encode.outputs.part_label }}
-      part_slug: ${{ steps.encode.outputs.part_slug }}
+    env:
+      PART_NUM: "2"
+      PART_TXT: "YouTube/Audiobooks/parts/The Distance Between Summers Audiobook-part 2.txt"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -36,13 +33,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg espeak-ng >/dev/null
 
-      - name: Verify Script & Voice Mappings
+      - name: Verify Script & Voice Mappings (Part 2)
         run: |
           python3 YouTube/Audiobooks/generate_audiobook.py \
             --input "${{ env.PART_TXT }}" \
             --dry-run
 
-      - name: Generate Raw Audio (Multi-Voice Kokoro)
+      - name: Generate Raw Audio (Part 2 — Multi-Voice Kokoro)
         run: |
           mkdir -p dist
           python3 YouTube/Audiobooks/generate_audiobook.py \
@@ -50,23 +47,12 @@ jobs:
             --output-dir dist \
             --no-mp3
 
-      - name: Encode Part to MP3
+      - name: Encode Part 2 to MP3
         id: encode
         run: |
           STEM="$(basename "${{ env.PART_TXT }}" .txt)"
           WAV_FILE="dist/${STEM}.wav"
-          PART_NUM="$(echo "$STEM" | grep -oE '[0-9]+' | tail -n 1 || true)"
-
-          if [ -n "$PART_NUM" ]; then
-            OUTPUT_NAME="${{ github.event.repository.name }}_Part${PART_NUM}.mp3"
-            PART_LABEL="Part ${PART_NUM}"
-            PART_SLUG="part-${PART_NUM}"
-          else
-            SAFE_STEM="$(echo "$STEM" | tr ' ' '_')"
-            OUTPUT_NAME="${SAFE_STEM}.mp3"
-            PART_LABEL="$STEM"
-            PART_SLUG="$(echo "$STEM" | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9-')"
-          fi
+          OUTPUT_NAME="${{ github.event.repository.name }}_Part${{ env.PART_NUM }}.mp3"
 
           if [ "${{ env.SPEED }}" != "1.0" ] && [ "${{ env.SPEED }}" != "1" ]; then
             ffmpeg -y -i "$WAV_FILE" -af "atempo=${{ env.SPEED }}" -ar 44100 -ac 1 -b:a "${{ env.BITRATE }}" \
@@ -79,31 +65,19 @@ jobs:
           DUR=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "dist/${OUTPUT_NAME}" | awk '{printf "%.1f",$1/60}')
           echo "duration_min=$DUR" >> "$GITHUB_OUTPUT"
           echo "file_name=${OUTPUT_NAME}" >> "$GITHUB_OUTPUT"
-          echo "part_label=${PART_LABEL}" >> "$GITHUB_OUTPUT"
-          echo "part_slug=${PART_SLUG}" >> "$GITHUB_OUTPUT"
 
-      - name: Upload Part Artifact
+      - name: Upload Part 2 Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: audiobook-mp3
+          name: audiobook-mp3-part-2
           path: dist/${{ steps.encode.outputs.file_name }}
 
-  publish-release:
-    needs: [generate-part]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download Part MP3
-        uses: actions/download-artifact@v4
-        with:
-          name: audiobook-mp3
-          path: dist
-
-      - name: Create Date-Based GitHub Release
+      - name: Publish Part 2 GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           DATE_TAG=$(date +'%Y.%m.%d')
-          TAG="audiobook-${{ needs.generate-part.outputs.part_slug }}-${DATE_TAG}"
+          TAG="audiobook-part-${{ env.PART_NUM }}-${DATE_TAG}"
 
           COUNTER=1
           FINAL_TAG="$TAG"
@@ -113,14 +87,190 @@ jobs:
           done
 
           printf '%s\n' \
-            "Audiobook **${{ needs.generate-part.outputs.part_label }}** generated on ${DATE_TAG} using multi-voice Kokoro TTS (\`YouTube/Audiobooks/voices.py\`)." \
+            "Audiobook **Part ${{ env.PART_NUM }}** generated on ${DATE_TAG} using multi-voice Kokoro TTS (\`YouTube/Audiobooks/voices.py\`)." \
             "" \
             "- **Source Script:** \`${{ env.PART_TXT }}\`" \
-            "- **Duration:** ${{ needs.generate-part.outputs.dur }} mins" \
+            "- **Duration:** ${{ steps.encode.outputs.duration_min }} mins" \
             "- **Bitrate:** ${{ env.BITRATE }}" > release_notes.md
 
           gh release create "$FINAL_TAG" \
-            "dist/${{ needs.generate-part.outputs.file }}" \
-            --title "Audiobook — ${{ needs.generate-part.outputs.part_label }} (${DATE_TAG})" \
+            "dist/${{ steps.encode.outputs.file_name }}" \
+            --title "Audiobook — Part ${{ env.PART_NUM }} (${DATE_TAG})" \
+            --notes-file release_notes.md \
+            --repo "${{ github.repository }}"
+
+  generate-part-3:
+    name: Generate & Release Part 3
+    runs-on: ubuntu-latest
+    env:
+      PART_NUM: "3"
+      PART_TXT: "YouTube/Audiobooks/parts/The Distance Between Summers Audiobook-part 3.txt"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Dependencies & Tools
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install --quiet "kokoro==0.9.4" "numpy<2" scipy soundfile
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg espeak-ng >/dev/null
+
+      - name: Verify Script & Voice Mappings (Part 3)
+        run: |
+          python3 YouTube/Audiobooks/generate_audiobook.py \
+            --input "${{ env.PART_TXT }}" \
+            --dry-run
+
+      - name: Generate Raw Audio (Part 3 — Multi-Voice Kokoro)
+        run: |
+          mkdir -p dist
+          python3 YouTube/Audiobooks/generate_audiobook.py \
+            --input "${{ env.PART_TXT }}" \
+            --output-dir dist \
+            --no-mp3
+
+      - name: Encode Part 3 to MP3
+        id: encode
+        run: |
+          STEM="$(basename "${{ env.PART_TXT }}" .txt)"
+          WAV_FILE="dist/${STEM}.wav"
+          OUTPUT_NAME="${{ github.event.repository.name }}_Part${{ env.PART_NUM }}.mp3"
+
+          if [ "${{ env.SPEED }}" != "1.0" ] && [ "${{ env.SPEED }}" != "1" ]; then
+            ffmpeg -y -i "$WAV_FILE" -af "atempo=${{ env.SPEED }}" -ar 44100 -ac 1 -b:a "${{ env.BITRATE }}" \
+              "dist/${OUTPUT_NAME}" -loglevel warning
+          else
+            ffmpeg -y -i "$WAV_FILE" -ar 44100 -ac 1 -b:a "${{ env.BITRATE }}" \
+              "dist/${OUTPUT_NAME}" -loglevel warning
+          fi
+
+          DUR=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "dist/${OUTPUT_NAME}" | awk '{printf "%.1f",$1/60}')
+          echo "duration_min=$DUR" >> "$GITHUB_OUTPUT"
+          echo "file_name=${OUTPUT_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Part 3 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiobook-mp3-part-3
+          path: dist/${{ steps.encode.outputs.file_name }}
+
+      - name: Publish Part 3 GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DATE_TAG=$(date +'%Y.%m.%d')
+          TAG="audiobook-part-${{ env.PART_NUM }}-${DATE_TAG}"
+
+          COUNTER=1
+          FINAL_TAG="$TAG"
+          while gh release view "$FINAL_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; do
+            FINAL_TAG="${TAG}.${COUNTER}"
+            COUNTER=$((COUNTER+1))
+          done
+
+          printf '%s\n' \
+            "Audiobook **Part ${{ env.PART_NUM }}** generated on ${DATE_TAG} using multi-voice Kokoro TTS (\`YouTube/Audiobooks/voices.py\`)." \
+            "" \
+            "- **Source Script:** \`${{ env.PART_TXT }}\`" \
+            "- **Duration:** ${{ steps.encode.outputs.duration_min }} mins" \
+            "- **Bitrate:** ${{ env.BITRATE }}" > release_notes.md
+
+          gh release create "$FINAL_TAG" \
+            "dist/${{ steps.encode.outputs.file_name }}" \
+            --title "Audiobook — Part ${{ env.PART_NUM }} (${DATE_TAG})" \
+            --notes-file release_notes.md \
+            --repo "${{ github.repository }}"
+
+  generate-part-4:
+    name: Generate & Release Part 4
+    runs-on: ubuntu-latest
+    env:
+      PART_NUM: "4"
+      PART_TXT: "YouTube/Audiobooks/parts/The Distance Between Summers Audiobook-part 4.txt"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Dependencies & Tools
+        run: |
+          python3 -m pip install --upgrade pip
+          pip install --quiet "kokoro==0.9.4" "numpy<2" scipy soundfile
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg espeak-ng >/dev/null
+
+      - name: Verify Script & Voice Mappings (Part 4)
+        run: |
+          python3 YouTube/Audiobooks/generate_audiobook.py \
+            --input "${{ env.PART_TXT }}" \
+            --dry-run
+
+      - name: Generate Raw Audio (Part 4 — Multi-Voice Kokoro)
+        run: |
+          mkdir -p dist
+          python3 YouTube/Audiobooks/generate_audiobook.py \
+            --input "${{ env.PART_TXT }}" \
+            --output-dir dist \
+            --no-mp3
+
+      - name: Encode Part 4 to MP3
+        id: encode
+        run: |
+          STEM="$(basename "${{ env.PART_TXT }}" .txt)"
+          WAV_FILE="dist/${STEM}.wav"
+          OUTPUT_NAME="${{ github.event.repository.name }}_Part${{ env.PART_NUM }}.mp3"
+
+          if [ "${{ env.SPEED }}" != "1.0" ] && [ "${{ env.SPEED }}" != "1" ]; then
+            ffmpeg -y -i "$WAV_FILE" -af "atempo=${{ env.SPEED }}" -ar 44100 -ac 1 -b:a "${{ env.BITRATE }}" \
+              "dist/${OUTPUT_NAME}" -loglevel warning
+          else
+            ffmpeg -y -i "$WAV_FILE" -ar 44100 -ac 1 -b:a "${{ env.BITRATE }}" \
+              "dist/${OUTPUT_NAME}" -loglevel warning
+          fi
+
+          DUR=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "dist/${OUTPUT_NAME}" | awk '{printf "%.1f",$1/60}')
+          echo "duration_min=$DUR" >> "$GITHUB_OUTPUT"
+          echo "file_name=${OUTPUT_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Part 4 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: audiobook-mp3-part-4
+          path: dist/${{ steps.encode.outputs.file_name }}
+
+      - name: Publish Part 4 GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DATE_TAG=$(date +'%Y.%m.%d')
+          TAG="audiobook-part-${{ env.PART_NUM }}-${DATE_TAG}"
+
+          COUNTER=1
+          FINAL_TAG="$TAG"
+          while gh release view "$FINAL_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; do
+            FINAL_TAG="${TAG}.${COUNTER}"
+            COUNTER=$((COUNTER+1))
+          done
+
+          printf '%s\n' \
+            "Audiobook **Part ${{ env.PART_NUM }}** generated on ${DATE_TAG} using multi-voice Kokoro TTS (\`YouTube/Audiobooks/voices.py\`)." \
+            "" \
+            "- **Source Script:** \`${{ env.PART_TXT }}\`" \
+            "- **Duration:** ${{ steps.encode.outputs.duration_min }} mins" \
+            "- **Bitrate:** ${{ env.BITRATE }}" > release_notes.md
+
+          gh release create "$FINAL_TAG" \
+            "dist/${{ steps.encode.outputs.file_name }}" \
+            --title "Audiobook — Part ${{ env.PART_NUM }} (${DATE_TAG})" \
             --notes-file release_notes.md \
             --repo "${{ github.repository }}"
