@@ -17,14 +17,13 @@ env:
 
 jobs:
   overlay-part-2:
-    name: Text Overlay & Release Part 2
+    name: Create Video with Text Overlay — Part 2
     runs-on: ubuntu-latest
     env:
       PART_NUM: "2"
-      SCRIPT_TXT: "YouTube/Audiobooks/parts/The Distance Between Summers Audiobook-part 2.txt"
+      AUDIO_URL: "https://github.com/English-Hub1/The-Distance-Between-Summers/releases/download/audiobook-part-2-2026.12.04/The-Distance-Between-Summers_Part2.mp3"
       COVER_IMAGE: "YouTube/Audiobooks/Photoes/The Distance Between Summers Audiobook-part 2.jpg"
-      VIDEO_URL: ""   # Optional explicit video release URL; auto-discovers latest video-part-2-* or audiobook-part-2-* release if empty
-      AUDIO_URL: ""   # Optional explicit audio release URL
+      SCRIPT_TXT: "YouTube/Audiobooks/parts/The Distance Between Summers Audiobook-part 2.txt"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,21 +40,20 @@ jobs:
           python3 -m pip install --upgrade pip
           pip install --quiet "faster-whisper>=1.0.3"
 
-      - name: Fetch Part 2 Source Media & Extract Audio
+      - name: Download Part 2 Audiobook MP3 & Prepare Audio
         id: media
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p dist
-          if [ -n "${{ env.VIDEO_URL }}" ]; then
-            curl -fSL --retry 3 --retry-delay 2 -o "dist/input.mp4" "${{ env.VIDEO_URL }}"
-            echo "source_mode=video" >> "$GITHUB_OUTPUT"
-            echo "source_url=${{ env.VIDEO_URL }}" >> "$GITHUB_OUTPUT"
-          elif [ -n "${{ env.AUDIO_URL }}" ]; then
-            curl -fSL --retry 3 --retry-delay 2 -o "dist/audio.mp3" "${{ env.AUDIO_URL }}"
-            echo "source_mode=audio" >> "$GITHUB_OUTPUT"
-            echo "source_url=${{ env.AUDIO_URL }}" >> "$GITHUB_OUTPUT"
-          else
+          if [ ! -f "${{ env.COVER_IMAGE }}" ]; then
+            echo "::error::Cover image not found: ${{ env.COVER_IMAGE }}"
+            exit 1
+          fi
+
+          RESOLVED_URL="${{ env.AUDIO_URL }}"
+          if ! curl -fSL --retry 3 --retry-delay 2 -o "dist/audio.mp3" "$RESOLVED_URL"; then
+            echo "Direct AUDIO_URL download failed; checking latest audiobook-part-${{ env.PART_NUM }}-* release..."
             eval "$(python3 - <<'PY'
           import json, os, shlex, urllib.request
           repo = os.environ["GITHUB_REPOSITORY"]
@@ -71,53 +69,27 @@ jobs:
           found = None
           for rel in releases:
               tag = rel.get("tag_name", "")
-              if tag.startswith(f"video-part-{part}-"):
+              if tag.startswith(f"audiobook-part-{part}-"):
                   for a in rel.get("assets", []):
-                      if a["name"].endswith(".mp4") and not a["name"].endswith("_Text.mp4"):
-                          found = ("video", tag, a["name"], a["browser_download_url"])
+                      if a["name"].endswith(".mp3"):
+                          found = (tag, a["name"], a["browser_download_url"])
                           break
               if found:
                   break
           if not found:
-              for rel in releases:
-                  tag = rel.get("tag_name", "")
-                  if tag.startswith(f"audiobook-part-{part}-"):
-                      for a in rel.get("assets", []):
-                          if a["name"].endswith(".mp3"):
-                              found = ("audio", tag, a["name"], a["browser_download_url"])
-                              break
-                  if found:
-                      break
-          if not found:
-              raise SystemExit(f"::error::No video-part-{part}-* or audiobook-part-{part}-* release found. Run Audiobook Generation first.")
-          mode, tag, asset, url = found
-          print(f"SRC_MODE={shlex.quote(mode)}")
+              raise SystemExit(f"::error::No audiobook-part-{part}-* MP3 release found.")
+          tag, asset, url = found
           print(f"SRC_TAG={shlex.quote(tag)}")
           print(f"SRC_ASSET={shlex.quote(asset)}")
-          print(f"SRC_URL={shlex.quote(url)}")
+          print(f"RESOLVED_URL={shlex.quote(url)}")
           PY
           )"
             gh release download "$SRC_TAG" --pattern "$SRC_ASSET" --dir dist --repo "${{ github.repository }}"
-            if [ "$SRC_MODE" = "video" ]; then
-              mv "dist/${SRC_ASSET}" "dist/input.mp4"
-            else
-              mv "dist/${SRC_ASSET}" "dist/audio.mp3"
-            fi
-            echo "source_mode=${SRC_MODE}" >> "$GITHUB_OUTPUT"
-            echo "source_url=${SRC_URL}" >> "$GITHUB_OUTPUT"
+            mv "dist/${SRC_ASSET}" "dist/audio.mp3"
           fi
 
-          if [ "${SRC_MODE:-}" = "video" ] || [ -f "dist/input.mp4" ]; then
-            ffmpeg -y -i "dist/input.mp4" -frames:v 1 "dist/cover.png" -loglevel warning
-            ffmpeg -y -i "dist/input.mp4" -vn -ac 1 -ar 16000 -c:a pcm_s16le "dist/audio16k.wav" -loglevel warning
-          else
-            if [ ! -f "${{ env.COVER_IMAGE }}" ]; then
-              echo "::error::Cover image not found: ${{ env.COVER_IMAGE }}"
-              exit 1
-            fi
-            cp "${{ env.COVER_IMAGE }}" "dist/cover.png"
-            ffmpeg -y -i "dist/audio.mp3" -vn -ac 1 -ar 16000 -c:a pcm_s16le "dist/audio16k.wav" -loglevel warning
-          fi
+          echo "source_url=${RESOLVED_URL}" >> "$GITHUB_OUTPUT"
+          ffmpeg -y -i "dist/audio.mp3" -vn -ac 1 -ar 16000 -c:a pcm_s16le "dist/audio16k.wav" -loglevel warning
 
       - name: Generate Synchronized Word-Level Subtitles (Part 2)
         run: |
@@ -130,34 +102,26 @@ jobs:
             --font-size "${{ env.FONT_SIZE }}" \
             --alignment "${{ env.ALIGNMENT }}"
 
-      - name: Render Part 2 Video with Synchronized Text Overlay
+      - name: Render Part 2 Video with Cover Art & Synchronized Text Overlay
         id: render
         run: |
           OUTPUT_NAME="${{ github.event.repository.name }}_Part${{ env.PART_NUM }}_Text.mp4"
           SRT_NAME="${{ github.event.repository.name }}_Part${{ env.PART_NUM }}.srt"
           cp "dist/captions.srt" "dist/${SRT_NAME}"
 
-          if [ "${{ steps.media.outputs.source_mode }}" = "video" ]; then
-            AUDIO_INPUT="dist/input.mp4"
-            AUDIO_FLAGS=(-c:a copy)
-          else
-            AUDIO_INPUT="dist/audio.mp3"
-            AUDIO_FLAGS=(-c:a aac -b:a "${{ env.AUDIO_BITRATE }}" -ar 44100)
-          fi
-
-          AUDIO_DUR=$(ffprobe -v error -select_streams a:0 -show_entries stream=duration -of default=noprint_wrappers=1:nokey=1 "$AUDIO_INPUT" || true)
+          AUDIO_DUR=$(ffprobe -v error -select_streams a:0 -show_entries stream=duration -of default=noprint_wrappers=1:nokey=1 "dist/audio.mp3" || true)
           if [ -z "$AUDIO_DUR" ] || [ "$AUDIO_DUR" = "N/A" ]; then
-            AUDIO_DUR=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$AUDIO_INPUT")
+            AUDIO_DUR=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "dist/audio.mp3")
           fi
 
           ffmpeg -y \
-            -loop 1 -framerate "${{ env.FPS }}" -i "dist/cover.png" \
-            -i "$AUDIO_INPUT" \
+            -loop 1 -framerate "${{ env.FPS }}" -i "${{ env.COVER_IMAGE }}" \
+            -i "dist/audio.mp3" \
             -map 0:v:0 -map 1:a:0 \
             -t "$AUDIO_DUR" \
             -vf "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,ass=dist/captions.ass,format=yuv420p" \
             -c:v libx264 -tune stillimage -preset "${{ env.PRESET }}" -crf "${{ env.CRF }}" -r "${{ env.FPS }}" \
-            "${AUDIO_FLAGS[@]}" \
+            -c:a aac -b:a "${{ env.AUDIO_BITRATE }}" -ar 44100 \
             -shortest -movflags +faststart \
             "dist/${OUTPUT_NAME}" \
             -loglevel warning
@@ -193,11 +157,12 @@ jobs:
           done
 
           printf '%s\n' \
-            "Audiobook video with synchronized live spoken-word text overlay (**Part ${{ env.PART_NUM }}**) rendered on ${DATE_TAG} using \`faster-whisper\` word alignment + FFmpeg (\`libx264\` + \`libass\`)." \
+            "YouTube-ready audiobook video with synchronized centered live spoken-word text overlay (**Part ${{ env.PART_NUM }}**) rendered on ${DATE_TAG} using \`faster-whisper\` word alignment + FFmpeg (\`libx264\` + \`libass\` + \`aac\`)." \
             "" \
-            "- **Source Media:** ${{ steps.media.outputs.source_url }}" \
+            "- **Cover Image:** \`${{ env.COVER_IMAGE }}\`" \
+            "- **Audio Source:** ${{ steps.media.outputs.source_url }}" \
             "- **Script Alignment:** \`${{ env.SCRIPT_TXT }}\`" \
-            "- **Caption Style:** Live phrase display with active spoken-word highlight (\`.ass\` burned in + \`.srt\` attached)" \
+            "- **Caption Style:** Centered 104pt live phrase display with active spoken-word highlight (\`.ass\` burned in + \`.srt\` attached)" \
             "- **Duration:** ${{ steps.render.outputs.duration_min }} mins" \
             "- **File Size:** ~${{ steps.render.outputs.size_mb }} MB" > release_notes.md
 
@@ -209,14 +174,13 @@ jobs:
             --repo "${{ github.repository }}"
 
   overlay-part-3:
-    name: Text Overlay & Release Part 3
+    name: Create Video with Text Overlay — Part 3
     runs-on: ubuntu-latest
     env:
       PART_NUM: "3"
-      SCRIPT_TXT: "YouTube/Audiobooks/parts/The Distance Between Summers Audiobook-part 3.txt"
+      AUDIO_URL: "https://github.com/English-Hub1/The-Distance-Between-Summers/releases/download/audiobook-part-3-2026.12.04/The-Distance-Between-Summers_Part3.mp3"
       COVER_IMAGE: "YouTube/Audiobooks/Photoes/The Distance Between Summers Audiobook-part 3.jpg"
-      VIDEO_URL: ""   # Optional explicit video release URL; auto-discovers latest video-part-3-* or audiobook-part-3-* release if empty
-      AUDIO_URL: ""   # Optional explicit audio release URL
+      SCRIPT_TXT: "YouTube/Audiobooks/parts/The Distance Between Summers Audiobook-part 3.txt"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -233,21 +197,20 @@ jobs:
           python3 -m pip install --upgrade pip
           pip install --quiet "faster-whisper>=1.0.3"
 
-      - name: Fetch Part 3 Source Media & Extract Audio
+      - name: Download Part 3 Audiobook MP3 & Prepare Audio
         id: media
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p dist
-          if [ -n "${{ env.VIDEO_URL }}" ]; then
-            curl -fSL --retry 3 --retry-delay 2 -o "dist/input.mp4" "${{ env.VIDEO_URL }}"
-            echo "source_mode=video" >> "$GITHUB_OUTPUT"
-            echo "source_url=${{ env.VIDEO_URL }}" >> "$GITHUB_OUTPUT"
-          elif [ -n "${{ env.AUDIO_URL }}" ]; then
-            curl -fSL --retry 3 --retry-delay 2 -o "dist/audio.mp3" "${{ env.AUDIO_URL }}"
-            echo "source_mode=audio" >> "$GITHUB_OUTPUT"
-            echo "source_url=${{ env.AUDIO_URL }}" >> "$GITHUB_OUTPUT"
-          else
+          if [ ! -f "${{ env.COVER_IMAGE }}" ]; then
+            echo "::error::Cover image not found: ${{ env.COVER_IMAGE }}"
+            exit 1
+          fi
+
+          RESOLVED_URL="${{ env.AUDIO_URL }}"
+          if ! curl -fSL --retry 3 --retry-delay 2 -o "dist/audio.mp3" "$RESOLVED_URL"; then
+            echo "Direct AUDIO_URL download failed; checking latest audiobook-part-${{ env.PART_NUM }}-* release..."
             eval "$(python3 - <<'PY'
           import json, os, shlex, urllib.request
           repo = os.environ["GITHUB_REPOSITORY"]
@@ -263,53 +226,27 @@ jobs:
           found = None
           for rel in releases:
               tag = rel.get("tag_name", "")
-              if tag.startswith(f"video-part-{part}-"):
+              if tag.startswith(f"audiobook-part-{part}-"):
                   for a in rel.get("assets", []):
-                      if a["name"].endswith(".mp4") and not a["name"].endswith("_Text.mp4"):
-                          found = ("video", tag, a["name"], a["browser_download_url"])
+                      if a["name"].endswith(".mp3"):
+                          found = (tag, a["name"], a["browser_download_url"])
                           break
               if found:
                   break
           if not found:
-              for rel in releases:
-                  tag = rel.get("tag_name", "")
-                  if tag.startswith(f"audiobook-part-{part}-"):
-                      for a in rel.get("assets", []):
-                          if a["name"].endswith(".mp3"):
-                              found = ("audio", tag, a["name"], a["browser_download_url"])
-                              break
-                  if found:
-                      break
-          if not found:
-              raise SystemExit(f"::error::No video-part-{part}-* or audiobook-part-{part}-* release found. Run Audiobook Generation first.")
-          mode, tag, asset, url = found
-          print(f"SRC_MODE={shlex.quote(mode)}")
+              raise SystemExit(f"::error::No audiobook-part-{part}-* MP3 release found.")
+          tag, asset, url = found
           print(f"SRC_TAG={shlex.quote(tag)}")
           print(f"SRC_ASSET={shlex.quote(asset)}")
-          print(f"SRC_URL={shlex.quote(url)}")
+          print(f"RESOLVED_URL={shlex.quote(url)}")
           PY
           )"
             gh release download "$SRC_TAG" --pattern "$SRC_ASSET" --dir dist --repo "${{ github.repository }}"
-            if [ "$SRC_MODE" = "video" ]; then
-              mv "dist/${SRC_ASSET}" "dist/input.mp4"
-            else
-              mv "dist/${SRC_ASSET}" "dist/audio.mp3"
-            fi
-            echo "source_mode=${SRC_MODE}" >> "$GITHUB_OUTPUT"
-            echo "source_url=${SRC_URL}" >> "$GITHUB_OUTPUT"
+            mv "dist/${SRC_ASSET}" "dist/audio.mp3"
           fi
 
-          if [ "${SRC_MODE:-}" = "video" ] || [ -f "dist/input.mp4" ]; then
-            ffmpeg -y -i "dist/input.mp4" -frames:v 1 "dist/cover.png" -loglevel warning
-            ffmpeg -y -i "dist/input.mp4" -vn -ac 1 -ar 16000 -c:a pcm_s16le "dist/audio16k.wav" -loglevel warning
-          else
-            if [ ! -f "${{ env.COVER_IMAGE }}" ]; then
-              echo "::error::Cover image not found: ${{ env.COVER_IMAGE }}"
-              exit 1
-            fi
-            cp "${{ env.COVER_IMAGE }}" "dist/cover.png"
-            ffmpeg -y -i "dist/audio.mp3" -vn -ac 1 -ar 16000 -c:a pcm_s16le "dist/audio16k.wav" -loglevel warning
-          fi
+          echo "source_url=${RESOLVED_URL}" >> "$GITHUB_OUTPUT"
+          ffmpeg -y -i "dist/audio.mp3" -vn -ac 1 -ar 16000 -c:a pcm_s16le "dist/audio16k.wav" -loglevel warning
 
       - name: Generate Synchronized Word-Level Subtitles (Part 3)
         run: |
@@ -322,34 +259,26 @@ jobs:
             --font-size "${{ env.FONT_SIZE }}" \
             --alignment "${{ env.ALIGNMENT }}"
 
-      - name: Render Part 3 Video with Synchronized Text Overlay
+      - name: Render Part 3 Video with Cover Art & Synchronized Text Overlay
         id: render
         run: |
           OUTPUT_NAME="${{ github.event.repository.name }}_Part${{ env.PART_NUM }}_Text.mp4"
           SRT_NAME="${{ github.event.repository.name }}_Part${{ env.PART_NUM }}.srt"
           cp "dist/captions.srt" "dist/${SRT_NAME}"
 
-          if [ "${{ steps.media.outputs.source_mode }}" = "video" ]; then
-            AUDIO_INPUT="dist/input.mp4"
-            AUDIO_FLAGS=(-c:a copy)
-          else
-            AUDIO_INPUT="dist/audio.mp3"
-            AUDIO_FLAGS=(-c:a aac -b:a "${{ env.AUDIO_BITRATE }}" -ar 44100)
-          fi
-
-          AUDIO_DUR=$(ffprobe -v error -select_streams a:0 -show_entries stream=duration -of default=noprint_wrappers=1:nokey=1 "$AUDIO_INPUT" || true)
+          AUDIO_DUR=$(ffprobe -v error -select_streams a:0 -show_entries stream=duration -of default=noprint_wrappers=1:nokey=1 "dist/audio.mp3" || true)
           if [ -z "$AUDIO_DUR" ] || [ "$AUDIO_DUR" = "N/A" ]; then
-            AUDIO_DUR=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$AUDIO_INPUT")
+            AUDIO_DUR=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "dist/audio.mp3")
           fi
 
           ffmpeg -y \
-            -loop 1 -framerate "${{ env.FPS }}" -i "dist/cover.png" \
-            -i "$AUDIO_INPUT" \
+            -loop 1 -framerate "${{ env.FPS }}" -i "${{ env.COVER_IMAGE }}" \
+            -i "dist/audio.mp3" \
             -map 0:v:0 -map 1:a:0 \
             -t "$AUDIO_DUR" \
             -vf "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,ass=dist/captions.ass,format=yuv420p" \
             -c:v libx264 -tune stillimage -preset "${{ env.PRESET }}" -crf "${{ env.CRF }}" -r "${{ env.FPS }}" \
-            "${AUDIO_FLAGS[@]}" \
+            -c:a aac -b:a "${{ env.AUDIO_BITRATE }}" -ar 44100 \
             -shortest -movflags +faststart \
             "dist/${OUTPUT_NAME}" \
             -loglevel warning
@@ -385,11 +314,12 @@ jobs:
           done
 
           printf '%s\n' \
-            "Audiobook video with synchronized live spoken-word text overlay (**Part ${{ env.PART_NUM }}**) rendered on ${DATE_TAG} using \`faster-whisper\` word alignment + FFmpeg (\`libx264\` + \`libass\`)." \
+            "YouTube-ready audiobook video with synchronized centered live spoken-word text overlay (**Part ${{ env.PART_NUM }}**) rendered on ${DATE_TAG} using \`faster-whisper\` word alignment + FFmpeg (\`libx264\` + \`libass\` + \`aac\`)." \
             "" \
-            "- **Source Media:** ${{ steps.media.outputs.source_url }}" \
+            "- **Cover Image:** \`${{ env.COVER_IMAGE }}\`" \
+            "- **Audio Source:** ${{ steps.media.outputs.source_url }}" \
             "- **Script Alignment:** \`${{ env.SCRIPT_TXT }}\`" \
-            "- **Caption Style:** Live phrase display with active spoken-word highlight (\`.ass\` burned in + \`.srt\` attached)" \
+            "- **Caption Style:** Centered 104pt live phrase display with active spoken-word highlight (\`.ass\` burned in + \`.srt\` attached)" \
             "- **Duration:** ${{ steps.render.outputs.duration_min }} mins" \
             "- **File Size:** ~${{ steps.render.outputs.size_mb }} MB" > release_notes.md
 
@@ -401,14 +331,13 @@ jobs:
             --repo "${{ github.repository }}"
 
   overlay-part-4:
-    name: Text Overlay & Release Part 4
+    name: Create Video with Text Overlay — Part 4
     runs-on: ubuntu-latest
     env:
       PART_NUM: "4"
-      SCRIPT_TXT: "YouTube/Audiobooks/parts/The Distance Between Summers Audiobook-part 4.txt"
+      AUDIO_URL: "https://github.com/English-Hub1/The-Distance-Between-Summers/releases/download/audiobook-part-4-2026.12.04/The-Distance-Between-Summers_Part4.mp3"
       COVER_IMAGE: "YouTube/Audiobooks/Photoes/The Distance Between Summers Audiobook-part 4.jpg"
-      VIDEO_URL: ""   # Optional explicit video release URL; auto-discovers latest video-part-4-* or audiobook-part-4-* release if empty
-      AUDIO_URL: ""   # Optional explicit audio release URL
+      SCRIPT_TXT: "YouTube/Audiobooks/parts/The Distance Between Summers Audiobook-part 4.txt"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -425,21 +354,20 @@ jobs:
           python3 -m pip install --upgrade pip
           pip install --quiet "faster-whisper>=1.0.3"
 
-      - name: Fetch Part 4 Source Media & Extract Audio
+      - name: Download Part 4 Audiobook MP3 & Prepare Audio
         id: media
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p dist
-          if [ -n "${{ env.VIDEO_URL }}" ]; then
-            curl -fSL --retry 3 --retry-delay 2 -o "dist/input.mp4" "${{ env.VIDEO_URL }}"
-            echo "source_mode=video" >> "$GITHUB_OUTPUT"
-            echo "source_url=${{ env.VIDEO_URL }}" >> "$GITHUB_OUTPUT"
-          elif [ -n "${{ env.AUDIO_URL }}" ]; then
-            curl -fSL --retry 3 --retry-delay 2 -o "dist/audio.mp3" "${{ env.AUDIO_URL }}"
-            echo "source_mode=audio" >> "$GITHUB_OUTPUT"
-            echo "source_url=${{ env.AUDIO_URL }}" >> "$GITHUB_OUTPUT"
-          else
+          if [ ! -f "${{ env.COVER_IMAGE }}" ]; then
+            echo "::error::Cover image not found: ${{ env.COVER_IMAGE }}"
+            exit 1
+          fi
+
+          RESOLVED_URL="${{ env.AUDIO_URL }}"
+          if ! curl -fSL --retry 3 --retry-delay 2 -o "dist/audio.mp3" "$RESOLVED_URL"; then
+            echo "Direct AUDIO_URL download failed; checking latest audiobook-part-${{ env.PART_NUM }}-* release..."
             eval "$(python3 - <<'PY'
           import json, os, shlex, urllib.request
           repo = os.environ["GITHUB_REPOSITORY"]
@@ -455,53 +383,27 @@ jobs:
           found = None
           for rel in releases:
               tag = rel.get("tag_name", "")
-              if tag.startswith(f"video-part-{part}-"):
+              if tag.startswith(f"audiobook-part-{part}-"):
                   for a in rel.get("assets", []):
-                      if a["name"].endswith(".mp4") and not a["name"].endswith("_Text.mp4"):
-                          found = ("video", tag, a["name"], a["browser_download_url"])
+                      if a["name"].endswith(".mp3"):
+                          found = (tag, a["name"], a["browser_download_url"])
                           break
               if found:
                   break
           if not found:
-              for rel in releases:
-                  tag = rel.get("tag_name", "")
-                  if tag.startswith(f"audiobook-part-{part}-"):
-                      for a in rel.get("assets", []):
-                          if a["name"].endswith(".mp3"):
-                              found = ("audio", tag, a["name"], a["browser_download_url"])
-                              break
-                  if found:
-                      break
-          if not found:
-              raise SystemExit(f"::error::No video-part-{part}-* or audiobook-part-{part}-* release found. Run Audiobook Generation first.")
-          mode, tag, asset, url = found
-          print(f"SRC_MODE={shlex.quote(mode)}")
+              raise SystemExit(f"::error::No audiobook-part-{part}-* MP3 release found.")
+          tag, asset, url = found
           print(f"SRC_TAG={shlex.quote(tag)}")
           print(f"SRC_ASSET={shlex.quote(asset)}")
-          print(f"SRC_URL={shlex.quote(url)}")
+          print(f"RESOLVED_URL={shlex.quote(url)}")
           PY
           )"
             gh release download "$SRC_TAG" --pattern "$SRC_ASSET" --dir dist --repo "${{ github.repository }}"
-            if [ "$SRC_MODE" = "video" ]; then
-              mv "dist/${SRC_ASSET}" "dist/input.mp4"
-            else
-              mv "dist/${SRC_ASSET}" "dist/audio.mp3"
-            fi
-            echo "source_mode=${SRC_MODE}" >> "$GITHUB_OUTPUT"
-            echo "source_url=${SRC_URL}" >> "$GITHUB_OUTPUT"
+            mv "dist/${SRC_ASSET}" "dist/audio.mp3"
           fi
 
-          if [ "${SRC_MODE:-}" = "video" ] || [ -f "dist/input.mp4" ]; then
-            ffmpeg -y -i "dist/input.mp4" -frames:v 1 "dist/cover.png" -loglevel warning
-            ffmpeg -y -i "dist/input.mp4" -vn -ac 1 -ar 16000 -c:a pcm_s16le "dist/audio16k.wav" -loglevel warning
-          else
-            if [ ! -f "${{ env.COVER_IMAGE }}" ]; then
-              echo "::error::Cover image not found: ${{ env.COVER_IMAGE }}"
-              exit 1
-            fi
-            cp "${{ env.COVER_IMAGE }}" "dist/cover.png"
-            ffmpeg -y -i "dist/audio.mp3" -vn -ac 1 -ar 16000 -c:a pcm_s16le "dist/audio16k.wav" -loglevel warning
-          fi
+          echo "source_url=${RESOLVED_URL}" >> "$GITHUB_OUTPUT"
+          ffmpeg -y -i "dist/audio.mp3" -vn -ac 1 -ar 16000 -c:a pcm_s16le "dist/audio16k.wav" -loglevel warning
 
       - name: Generate Synchronized Word-Level Subtitles (Part 4)
         run: |
@@ -514,34 +416,26 @@ jobs:
             --font-size "${{ env.FONT_SIZE }}" \
             --alignment "${{ env.ALIGNMENT }}"
 
-      - name: Render Part 4 Video with Synchronized Text Overlay
+      - name: Render Part 4 Video with Cover Art & Synchronized Text Overlay
         id: render
         run: |
           OUTPUT_NAME="${{ github.event.repository.name }}_Part${{ env.PART_NUM }}_Text.mp4"
           SRT_NAME="${{ github.event.repository.name }}_Part${{ env.PART_NUM }}.srt"
           cp "dist/captions.srt" "dist/${SRT_NAME}"
 
-          if [ "${{ steps.media.outputs.source_mode }}" = "video" ]; then
-            AUDIO_INPUT="dist/input.mp4"
-            AUDIO_FLAGS=(-c:a copy)
-          else
-            AUDIO_INPUT="dist/audio.mp3"
-            AUDIO_FLAGS=(-c:a aac -b:a "${{ env.AUDIO_BITRATE }}" -ar 44100)
-          fi
-
-          AUDIO_DUR=$(ffprobe -v error -select_streams a:0 -show_entries stream=duration -of default=noprint_wrappers=1:nokey=1 "$AUDIO_INPUT" || true)
+          AUDIO_DUR=$(ffprobe -v error -select_streams a:0 -show_entries stream=duration -of default=noprint_wrappers=1:nokey=1 "dist/audio.mp3" || true)
           if [ -z "$AUDIO_DUR" ] || [ "$AUDIO_DUR" = "N/A" ]; then
-            AUDIO_DUR=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$AUDIO_INPUT")
+            AUDIO_DUR=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "dist/audio.mp3")
           fi
 
           ffmpeg -y \
-            -loop 1 -framerate "${{ env.FPS }}" -i "dist/cover.png" \
-            -i "$AUDIO_INPUT" \
+            -loop 1 -framerate "${{ env.FPS }}" -i "${{ env.COVER_IMAGE }}" \
+            -i "dist/audio.mp3" \
             -map 0:v:0 -map 1:a:0 \
             -t "$AUDIO_DUR" \
             -vf "scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:color=black,ass=dist/captions.ass,format=yuv420p" \
             -c:v libx264 -tune stillimage -preset "${{ env.PRESET }}" -crf "${{ env.CRF }}" -r "${{ env.FPS }}" \
-            "${AUDIO_FLAGS[@]}" \
+            -c:a aac -b:a "${{ env.AUDIO_BITRATE }}" -ar 44100 \
             -shortest -movflags +faststart \
             "dist/${OUTPUT_NAME}" \
             -loglevel warning
@@ -577,11 +471,12 @@ jobs:
           done
 
           printf '%s\n' \
-            "Audiobook video with synchronized live spoken-word text overlay (**Part ${{ env.PART_NUM }}**) rendered on ${DATE_TAG} using \`faster-whisper\` word alignment + FFmpeg (\`libx264\` + \`libass\`)." \
+            "YouTube-ready audiobook video with synchronized centered live spoken-word text overlay (**Part ${{ env.PART_NUM }}**) rendered on ${DATE_TAG} using \`faster-whisper\` word alignment + FFmpeg (\`libx264\` + \`libass\` + \`aac\`)." \
             "" \
-            "- **Source Media:** ${{ steps.media.outputs.source_url }}" \
+            "- **Cover Image:** \`${{ env.COVER_IMAGE }}\`" \
+            "- **Audio Source:** ${{ steps.media.outputs.source_url }}" \
             "- **Script Alignment:** \`${{ env.SCRIPT_TXT }}\`" \
-            "- **Caption Style:** Live phrase display with active spoken-word highlight (\`.ass\` burned in + \`.srt\` attached)" \
+            "- **Caption Style:** Centered 104pt live phrase display with active spoken-word highlight (\`.ass\` burned in + \`.srt\` attached)" \
             "- **Duration:** ${{ steps.render.outputs.duration_min }} mins" \
             "- **File Size:** ~${{ steps.render.outputs.size_mb }} MB" > release_notes.md
 
